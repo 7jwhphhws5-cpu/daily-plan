@@ -1,0 +1,23 @@
+name: Extra reminders
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '33 3 * * *'
+    - cron: '57 10 * * *'
+    - cron: '23 15 * * 0,5,6'
+    - cron: '53 17 * * 0,5,6'
+    - cron: '37 18 * * *'
+permissions:
+  contents: read
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund web-push@3.6.7
+      - run: node send-reminder.mjs
+        env:
+          TEST_SLOT: '1930'
+          SCHEDULE: ${{ github.event.schedule }}
+          PUSH_CONFIG: ${{ secrets.PUSH_CONFIG }}
