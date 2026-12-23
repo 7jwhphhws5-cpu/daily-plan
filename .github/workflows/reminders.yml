@@ -1,0 +1,23 @@
+name: Reminders
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * *'
+    - cron: '53 6 * * *'
+    - cron: '53 8 * * *'
+    - cron: '23 12 * * *'
+    - cron: '23 14 * * *'
+    - cron: '53 16 * * *'
+permissions:
+  contents: read
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund web-push@3.6.7
+      - run: node send-reminder.mjs
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          PUSH_CONFIG: ${{ secrets.PUSH_CONFIG }}
