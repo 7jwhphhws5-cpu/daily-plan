@@ -8,6 +8,8 @@ const S={
  '1830':['ഒഴികഴിവ് മതി! ചെരിപ്പിട്ട് 10 മിനിറ്റ് നടക്ക്.','സോഫയിൽ നിന്ന് എഴുന്നേൽക്ക്! 10 മിനിറ്റ് നടക്ക്.','വാക്ക് കൊടുത്തത് മറന്നോ? ഇറങ്ങി നടക്ക്!'],
  '2100':['ഒളിച്ചുകളി വേണ്ട! ഇന്നത്തെ സത്യം ആപ്പിൽ എഴുത്.','കള്ളം പറയണ്ട! ഇന്നത്തെ കണക്ക് ആപ്പിൽ എഴുത്.','ഉറങ്ങും മുമ്പ് ആപ്പ് തുറക്ക്! ഒരു മിനിറ്റ് മതി.']
 };
+// Short titles, because iPhone cuts long ones. The full line goes in the body.
+const TITLE={'0730':'എഴുന്നേൽക്ക്!','1100':'വെള്ളം കുടിക്ക്!','1300':'ചോറ് കുറയ്ക്ക്!','1630':'പലഹാരം വേണ്ട!','1830':'നടക്കാൻ ഇറങ്ങ്!','2100':'കണക്ക് എഴുത്!'};
 // UTC schedule in the workflow -> local slot (UTC+4)
 const CRON={'23 3 * * *':'0730','53 6 * * *':'1100','53 8 * * *':'1300','23 12 * * *':'1630','23 14 * * *':'1830','53 16 * * *':'2100'};
 const now=new Date(),cron=process.env.SCHEDULE;
@@ -22,7 +24,7 @@ if(!process.env.PUSH_CONFIG){
   throw Error('PUSH_CONFIG secret is missing. In the app: Settings, Reminders, Copy reminder code.');
 }
 let c;try{c=JSON.parse(process.env.PUSH_CONFIG);}catch{throw Error('PUSH_CONFIG is not complete. Copy the code from the app again.');}
-const list=S[slot],body=JSON.stringify({title:list[Math.floor(now/864e5)%list.length],tag:'daily-'+slot});
+const list=S[slot],body=JSON.stringify({title:TITLE[slot],body:list[Math.floor(now/864e5)%list.length],tag:'daily-'+slot});
 const options={TTL:3600,urgency:'high',vapidDetails:{subject:'https://github.com',publicKey:c.pub,privateKey:c.key}};
 if(process.env.DRY_RUN){const r=webpush.generateRequestDetails(c.sub,body,options);console.log('dry run ok',slot,r.body.length,'bytes');process.exit(0);}
 try{const r=await webpush.sendNotification(c.sub,body,options);console.log('Sent',slot,r.statusCode);}
