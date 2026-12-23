@@ -1,5 +1,6 @@
 import { DRINKS, TIPS, MEALS } from './meals.js';
 import * as L from './logic.js';
+import * as Push from './push.js';
 const $=s=>document.querySelector(s), app=$('#app'), sheet=$('#sheet'), STORE='daily-plan';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>L.key(new Date());
@@ -161,10 +162,17 @@ function form(p){
   <div class="two">${i('contact','Someone to call','maxlength="40"')}${i('phone','Their phone','type="tel" maxlength="20"')}</div>
   <button class="pri full">${n?'Start my plan':'Save changes'}</button></form>`;
 }
+let pushOn=false;
+const refreshPush=()=>Push.current().then(s=>{if(pushOn!==!!s){pushOn=!!s;if(S.profile&&tab==='settings')render();}}).catch(console.error);
+function reminders(){
+  if(!Push.supported()) return '<div class="card"><h3>Reminders</h3><p style="margin:0">Open the app from its home screen icon to turn these on. Needs iOS 16.4 or later.</p></div>';
+  if(!pushOn) return '<div class="card"><h3>Reminders</h3><p>Six strict Malayalam reminders a day, sent by this app.</p><button class="pri" data-a="pushon">Step 1: Turn on</button></div>';
+  return `<div class="card"><h3>Reminders are allowed on this phone</h3><p><b>Step 2, once only.</b> Copy the code, open GitHub, type the name <b>PUSH_CONFIG</b>, paste the code as the secret and save.</p><div class="wrap"><button class="pri" data-a="pushcode">Copy reminder code</button><a class="btn" href="${esc(Push.secretPage())}" target="_blank" rel="noopener">Open GitHub</a><button data-a="pushoff">Turn off</button></div><p style="margin:10px 0 0"><small>The code works like a password for your reminders. Paste it only into the GitHub secret box.</small></p></div>`;
+}
 function Settings(){
   return `<h1>Settings</h1>${S.profile.mode==='doctor'?hero():''}<h2>Backup</h2><div class="card"><p>Your data is only on this phone. Deleting the app can erase it, so save a copy now and then. The file is not encrypted.</p><div class="wrap"><button data-a="export">Save a backup</button><button data-a="import">Restore</button></div><input type="file" id="file" accept=".json,application/json" hidden></div>
   <details class="card"><summary>Edit my details</summary>${form(S.profile)}</details>
-  <div class="card"><h3>Daily reminders</h3><p style="margin:0">Open the iPhone Reminders app and add two that repeat daily: “Weigh in, check meals” at 7:30 am and “Alcohol check-in” at 9 pm.</p></div>
+  ${reminders()}
   <div class="card"><h3>About the advice</h3><p style="margin:0">General guidance, not medical care. Calories are estimates from the Mifflin-St Jeor formula and typical home portions.</p></div><button class="full" data-a="erase">Erase all data</button>`;
 }
 const ICON={today:'<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/>',alcohol:'<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11zM9.5 14.5a2.5 2.5 0 0 0 2.500 2.500"/>',progress:'<path d="M4 4v16h16M7 9l4 4 3-3 5 6"/>',settings:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'};
@@ -211,7 +219,10 @@ const A={
     if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return;}catch(e){if(e.name==='AbortError')return;}}
     const u=URL.createObjectURL(f),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),6e4);},
   import(){$('#file').click();},
-  erase(){if(confirm('Erase all your data from this phone? This cannot be undone.')){localStorage.removeItem(STORE);S={v:1,profile:null,days:{},cravings:[]};tab='today';render(true);}}
+  async pushon(){try{await Push.enable();pushOn=true;render();}catch(e){toast(e.message==='denied'?'Allow notifications for Daily Plan in iPhone Settings, then try again.':'Could not turn on reminders. Check your internet and try again.');console.error(e);}},
+  async pushcode(){try{await navigator.clipboard.writeText(await Push.code());toast('Copied. Now paste it into the GitHub secret.');}catch{toast('Could not copy. Turn reminders off and on, then try again.');}},
+  async pushoff(){await Push.disable().catch(console.error);pushOn=false;render();toast('Reminders are off on this phone.');},
+  erase(){if(confirm('Erase all your data from this phone? This cannot be undone.')){localStorage.removeItem(STORE);Push.disable().catch(console.error);pushOn=false;S={v:1,profile:null,days:{},cravings:[]};tab='today';render(true);}}
 };
 function okPlan(m){const p=S.profile;p.doctorDrink=true;p.mode=m;if(m==='cut'&&!p.limit)p.limit=Math.round(p.drinkDays*p.drinksPer*.8);sheet.close();render(true);toast(m==='cut'?`Weekly limit set to ${p.limit}. Change it in Settings to match your doctor’s plan.`:'Plan started. Follow your doctor’s advice.');}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)A[b.dataset.a](b.dataset.v,b);});
@@ -244,6 +255,6 @@ function tipAt(e){
   tip.hidden=false;tip.textContent=`${L.parse(p.k).toLocaleDateString(undefined,{day:'numeric',month:'short'})}: ${p.w} kg`;tip.style.left=Math.min(r.width-55,Math.max(55,p.x/340*r.width))+'px';
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&today()!==seenDay){if(view===seenDay)view=today();seenDay=today();if(S.profile)render();}});
-load();render(true);
+load();render(true);refreshPush();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(console.error);
 navigator.storage?.persist?.();
