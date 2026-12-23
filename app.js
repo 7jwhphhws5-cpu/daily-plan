@@ -1,5 +1,6 @@
 import { DRINKS, TIPS, MEALS } from './meals.js';
 import * as L from './logic.js';
+import { food, ring, glass } from './art.js';
 import * as Push from './push.js';
 const $=s=>document.querySelector(s), app=$('#app'), sheet=$('#sheet'), STORE='daily-plan';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -37,7 +38,9 @@ function clean(raw){            // rebuild from known fields only, so a bad back
   const cravings=(Array.isArray(raw.cravings)?raw.cravings:[]).slice(-1000).map(c=>({at:num(c?.at,0,1e14)||0,trigger:String(c?.trigger||'').slice(0,40),passed:!!c?.passed}));
   return {v:1,profile:p,days,cravings};
 }
-function save(){try{localStorage.setItem(STORE,JSON.stringify(S));}catch{toast('Could not save. Phone storage may be full or blocked.');}}
+function save(){
+  if(S.profile&&navigator.setAppBadge&&'Notification' in window&&Notification.permission==='granted') navigator.setAppBadge(L.unfinished(S.days[today()]||{},S.profile)).catch(()=>{});
+  try{localStorage.setItem(STORE,JSON.stringify(S));}catch{toast('Could not save. Phone storage may be full or blocked.');}}
 function load(){const r=localStorage.getItem(STORE);if(!r)return;try{S=clean(JSON.parse(r));}catch(e){localStorage.setItem(STORE+'-damaged',r);console.error(e);}}
 const day=k=>S.days[k]??={meals:{},done:{},extra:[]};
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2800);}
@@ -62,7 +65,7 @@ function drinkCard(k){
   let msg='';
   if(has&&d.drinks===0) msg=p.mode==='doctor'?'Logged. If you feel shaky, sweaty or confused, get medical help straight away.':'Logged. One more day done.';
   if(has&&d.drinks>0) msg=p.mode==='doctor'?'Logged. Show this record to your doctor.':p.mode==='cut'?'Logged. Every drink you skip still counts.':'Logged. One day does not erase the others. What set it off?';
-  return `<div class="card"><h3>${now?'Alcohol today':'Alcohol that day'}</h3><p class="mute">${p.mode==='doctor'?'How many drinks? Log it honestly, no judgement.':'Check in each evening.'}</p>
+  return `<div class="card" id="drinks"><h3>${now?'Alcohol today':'Alcohol that day'}</h3><p class="mute">${p.mode==='doctor'?'How many drinks? Log it honestly, no judgement.':'Check in each evening.'}</p>
   <div class="wrap">${p.mode==='doctor'?'':`<button class="chip" data-a="drinks" data-v="0" aria-pressed="${d.drinks===0}">No alcohol</button>`}
   <select data-c="drinks" aria-label="Number of drinks" style="width:auto;margin:0"><option value="">${p.mode==='doctor'?'Choose':'I drank…'}</option>${opts.filter(n=>n>0||p.mode==='doctor').sort((a,b)=>a-b).map(n=>`<option value="${n}" ${d.drinks===n?'selected':''}>${n} drink${n===1?'':'s'}</option>`).join('')}</select></div>
   ${msg?`<p style="margin:12px 0 0">${msg}</p>`:''}
@@ -71,10 +74,47 @@ function drinkCard(k){
 function hero(){
   const p=S.profile,s=L.sober(S.days,today());
   if(p.mode==='doctor') return `<div class="hero" style="background:var(--warn);color:var(--warnink)"><h2 style="margin:0 0 6px">See a doctor before you stop</h2><p>At your level of drinking, stopping suddenly can be dangerous. Keep logging, book a visit, and ask for a safe plan.</p><button class="full" data-a="doctorDrink">My doctor and I agreed a plan</button></div>`;
-  if(p.mode==='cut'){const w=L.weekDrinks(S.days,today());return `<div class="hero"><div class="big">${w}<span style="font-size:24px"> / ${p.limit}</span></div><p>drinks in the last 7 days, against your limit</p></div>`;}
-  return `<div class="hero"><div class="big">${s.streak}</div><p>${s.streak===1?'day':'days'} in a row without alcohol</p>${s.best>s.streak?`<p>Best run: ${s.best}. Total alcohol-free days: ${s.free}.</p>`:''}</div>`;
+  const week=`<div class="week">${[6,5,4,3,2,1,0].map(i=>{const k=L.shift(today(),-i),n=S.days[k]?.drinks;return `<span aria-label="${nice(k)}: ${n===0?'no alcohol':n>0?n+' drinks':'not logged'}">${L.parse(k).toLocaleDateString(undefined,{weekday:'narrow'})}<i class="${n===0?'ok':n>0?'no':''}">${n===0?'✓':n>0?n:''}</i></span>`;}).join('')}</div>`;
+  if(p.mode==='cut'){const w=L.weekDrinks(S.days,today()),left=p.limit-w;return `<div class="hero"><div class="streak"><div class="ringbox">${ring(Math.min(100,p.limit?w/p.limit*100:w?100:0))}<div class="big">${w}</div></div><div><h2>drinks in the last 7 days</h2><p>Limit ${p.limit}. ${left>=0?left+' left.':-left+' over.'}</p></div></div>${week}</div>`;}
+  const next=L.MILES.find(m=>m>s.streak);
+  return `<div class="hero"><div class="streak"><div class="ringbox">${ring(next?s.streak/next*100:100)}<div class="big">${s.streak}</div></div><div><h2>${s.streak===1?'day':'days'} alcohol-free</h2><p>${next?`${next-s.streak} to go until ${next} days.`:'More than a year.'}${s.best>s.streak?` Best: ${s.best}.`:''}</p></div></div>${week}</div>`;
 }
 const holdText={pregnant:'You are pregnant or breastfeeding, so this plan does not cut calories. Ask your doctor or midwife about weight.',condition:'You take diabetes medicine or have a heart, kidney or liver condition. The plan keeps calories steady until your doctor agrees to weight loss. Ask them about fluids, salt and protein too.',atgoal:'You are at your goal or a healthy lower weight, so the plan now keeps you steady.'};
+
+const hello=()=>{const h=new Date().getHours(),n=S.profile.name;return (h>=4&&h<12?'Good morning':h>=12&&h<17?'Good afternoon':'Good evening')+(n?', '+esc(n):'');};
+function weekendCard(){
+  const w=L.weekend(today());if(!w.includes(today()))return '';
+  return `<div class="card"><h3>This weekend</h3><p class="mute">Your hardest three days. Get all three.</p><div class="pips">${w.map(k=>{const n=S.days[k]?.drinks,name=L.parse(k).toLocaleDateString(undefined,{weekday:'short'});return `<div class="pip ${n===0?'ok':''}">${name}<br>${n===0?'✓ free':n>0?n+(n===1?' drink':' drinks'):k===today()?'today':k<today()?'not logged':'next'}</div>`;}).join('')}</div></div>`;
+}
+const weekScore=()=>[...Array(7)].reduce((s,_,i)=>s+L.score(S.days[L.shift(today(),-i)],S.profile),0);
+function scoreCard(d){
+  const n=L.score(d,S.profile);
+  return `<div class="card row" style="justify-content:flex-start;gap:16px"><div class="ringbox" id="ring">${ring(n)}<b class="num" id="score">${n}</b></div><div><h3>${view===today()?"Today’s score":"That day’s score"}</h3><small>Out of 100, for logging meals, water, steps, weight and your check-in.</small><div class="num" style="margin-top:4px">${weekScore()} <small>of 700 in the last 7 days</small></div></div></div>`;
+}
+function badges(){
+  const b=L.sober(S.days,today()).best,n=L.dryWeekends(S.days);
+  return `<h2>Milestones</h2><div class="card"><div class="wrap">${L.MILES.map(m=>`<span class="pip ${b>=m?'ok':''}" style="flex:0 0 auto;padding:9px 12px">${b>=m?'✓ ':''}${m} days</span>`).join('')}</div><p style="margin:12px 0 0">Alcohol-free weekends: <b class="num">${n}</b></p></div>`;
+}
+function setDrinks(v){            // celebrates only what this check-in newly earned
+  const d=day(view),was=L.sober(S.days,today()).best,ww=L.dryWeekends(S.days);
+  d.drinks=v;if(!v)delete d.trigger;render();
+  if(S.profile.mode==='doctor'||v) return;
+  const m=L.MILES.filter(x=>x>was&&x<=L.sober(S.days,today()).best).at(-1),w=L.dryWeekends(S.days)>ww;
+  if(m||w) open(`<div style="text-align:center;padding-top:12vh"><div class="big" style="font-size:96px;color:var(--main)">${m||3}</div><h1>${m?m+' days without alcohol':'A whole weekend without alcohol'}</h1><p>${m&&w?'And the whole weekend too. ':''}സമ്മതിച്ചു! ഇനി അഹങ്കരിക്കണ്ട, നാളെയും വേണം.</p><p class="mute">Fine, I admit it. Now no showing off, do it again tomorrow.</p><button class="pri full" data-a="close">Keep going</button></div>`);
+}
+/* ---------- opened from a notification ---------- */
+let going=false;
+async function takeGo(){
+  if(going||!S.profile||!('caches' in window)) return;going=true;
+  try{
+    const c=await caches.open('dp-go'),r=await c.match('go');if(!r) return;
+    await c.delete('go');const {go,at}=await r.json();if(Date.now()-at>3e5) return;
+    if(sheet.open)sheet.close();tab='today';view=today();render(true);
+    if(go==='craving'){if(S.profile.mode!=='doctor')craving();return;}
+    const el={water:'#water',meals:'#meals',checkin:'#drinks',weight:'[data-c=weight]',steps:'[data-c=steps]'}[go],t=el&&$(el);
+    if(t){t.scrollIntoView({block:go==='meals'?'start':'center'});t.classList.add('flash');}
+  }catch(e){console.error(e);}finally{going=false;}
+}
 
 /* ---------- screens ---------- */
 function Today(){
@@ -83,20 +123,22 @@ function Today(){
   const yest=L.shift(today(),-1),first=Object.keys(S.days).sort()[0];
   const meals=Object.keys(L.SLOTS).map(s=>{
     const m=mealFor(s,view),x=L.scaled(m,s,t.kcal),done=!!d.done[s];
-    return `<div class="meal"><div class="row"><div><small>${s[0].toUpperCase()+s.slice(1)}</small><h3>${m.name}</h3><div class="mute">${m.portion}</div>
+    return `<div class="meal ${done?'done':''}"><div class="row">${food(m.id)}<div class="txt"><small>${s[0].toUpperCase()+s.slice(1)}</small><h3>${m.name}</h3><div class="mute">${m.portion}</div>
     ${hide?'':`<small class="num">Portion ${portion(x.x)}, about ${done?d.done[s].kcal:x.kcal} kcal, ${done?d.done[s].p:x.p} g protein</small>`}</div>
     <button class="tick" data-a="meal" data-v="${s}" aria-pressed="${done}" aria-label="${s} eaten">✓</button></div>
     <div class="row"><details><summary>Cooking tip</summary><p>${m.how}</p></details>${done?'':`<button data-a="swap" data-v="${s}" style="align-self:flex-start">Swap</button>`}</div></div>`;}).join('');
-  return `<div class="row"><div><h1>${isNow?'Today':nice(view)}</h1><div class="mute">${isNow?nice(view):'Editing a past day'}</div></div>
+  return `<div class="row"><div><h1>${isNow?hello():nice(view)}</h1><div class="mute">${isNow?nice(view):'Editing a past day'}</div></div>
   <div class="wrap" style="flex-wrap:nowrap"><button data-a="prev" aria-label="Previous day">‹</button><button data-a="next" aria-label="Next day" ${isNow?'disabled':''}>›</button></div></div>
   ${isNow?hero():''}
   ${isNow&&p.mode!=='doctor'?'<button class="beet full" style="margin:0 0 12px" data-a="craving">I have a craving</button>':''}
   ${isNow&&first<yest&&typeof S.days[yest]?.drinks!=='number'?'<div class="card row"><span>Yesterday’s alcohol check-in is missing.</span><button data-a="prev">Fill in</button></div>':''}
+  ${isNow&&p.mode!=='doctor'?weekendCard():''}
   ${drinkCard(view)}
-  <h2>Meals</h2>${hide?'':`<div class="card"><div class="row"><span><b class="num">${eaten}</b> of about ${t.kcal} kcal</span><span><b class="num">${prot}</b> of ${t.protein} g protein</span></div><div class="bar"><i style="width:${Math.min(100,eaten/t.kcal*100)}%"></i></div>${t.hold&&holdText[t.hold]?`<small>${holdText[t.hold]}</small>`:''}</div>`}
+  ${scoreCard(d)}
+  <h2 id="meals">Meals</h2>${hide?'':`<div class="card"><div class="row"><span><b class="num">${eaten}</b> of about ${t.kcal} kcal</span><span><b class="num">${prot}</b> of ${t.protein} g protein</span></div><div class="bar"><i style="width:${Math.min(100,eaten/t.kcal*100)}%"></i></div>${t.hold&&holdText[t.hold]?`<small>${holdText[t.hold]}</small>`:''}</div>`}
   <div class="card">${meals}</div>
   <div class="card"><h3>Ate something else?</h3>${d.extra.map((x,i)=>`<div class="row" style="padding:4px 0"><span>${esc(x.name)}${hide?'':` <small class="num">${x.kcal} kcal</small>`}</span><button data-a="delx" data-v="${i}" aria-label="Remove ${esc(x.name)}">Remove</button></div>`).join('')}<button class="full" data-a="addfood">Add food</button></div>
-  <h2>Body</h2><div class="card"><div class="row"><span>Water <b class="num">${d.water||0}</b> of 8 glasses</span><span class="wrap"><button data-a="water" data-v="-1" aria-label="Remove a glass">−</button><button data-a="water" data-v="1" aria-label="Add a glass">+</button></span></div>
+  <h2>Body</h2><div class="card"><div id="water"><div class="row"><span>Water</span><span><b class="num">${d.water||0}</b> of 8 glasses</span></div><div class="glasses">${[1,2,3,4,5,6,7,8].map(n=>`<button data-a="water" data-v="${n}" aria-label="${n} glasses" aria-pressed="${(d.water||0)>=n}">${glass((d.water||0)>=n)}</button>`).join('')}</div></div>
   <div class="two" style="margin-top:14px"><label>Steps<input type="number" inputmode="numeric" data-c="steps" min="0" max="100000" value="${d.steps??''}" placeholder="7000"></label>
   ${hide?'':`<label>Weight, kg<input type="number" inputmode="decimal" step="0.1" data-c="weight" min="30" max="350" value="${d.weight??''}"></label><label>Waist, cm<input type="number" inputmode="decimal" step="0.5" data-c="waist" min="40" max="250" value="${d.waist??''}"></label>`}</div></div>
   <div class="card"><h3>Tip</h3><p style="margin:0">${TIPS[L.dayNo(view)%TIPS.length]}</p></div>`;
@@ -110,6 +152,7 @@ function Alcohol(){
   <div class="card"><table><tr><td>Alcohol-free days logged</td><td><b>${s.free}</b></td></tr><tr><td>Longest run</td><td><b>${s.best}</b></td></tr>
   <tr><td>Drinks skipped, about</td><td><b>${Math.round(skipped)}</b></td></tr>${p.price?`<tr><td>Money kept, about</td><td><b>${money(skipped*p.price)}</b></td></tr>`:''}${p.ed?'':`<tr><td>Calories skipped, about</td><td><b>${Math.round(skipped*150).toLocaleString()}</b></td></tr>`}
   <tr><td>Cravings you got through</td><td><b>${passed}</b></td></tr></table><small>Compared with what you used to drink. Assumes 150 kcal a drink.</small></div>
+  ${p.mode==='doctor'?'':badges()}
   <h2>What sets it off</h2><div class="card">${top.length?`<table>${top.map(([t,n])=>`<tr><td>${esc(t)}</td><td>${n}×</td></tr>`).join('')}</table>`:'<p style="margin:0" class="mute">Triggers you log will show here, so you can plan around them.</p>'}</div>
   <h2>Drink this instead</h2><div class="card">${DRINKS.map(x=>`<div style="padding:4px 0">${x}</div>`).join('')}</div>
   ${p.reason?`<h2>Your reason</h2><div class="card">${esc(p.reason)}</div>`:''}
@@ -126,8 +169,8 @@ function chart(){
   return `<div class="chart" id="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Weight from ${points[0].w} to ${e.w} kg">
   ${[lo,(lo+hi)/2,hi].map(v=>`<line x1="${l}" x2="${W-r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="0" y="${Y(v)+4}">${v}</text>`).join('')}
   ${showGoal?`<line x1="${l}" x2="${W-r}" y1="${Y(g)}" y2="${Y(g)}" stroke="var(--mute)" stroke-dasharray="4 4"/><text x="${l+2}" y="${Y(g)-5}">Goal ${g}</text>`:''}
-  <polyline points="${points.map(p=>p.x+','+p.y).join(' ')}" fill="none" stroke="var(--leaf)" stroke-width="2" stroke-linejoin="round"/>
-  <line id="cross" y1="${t}" y2="${H-b}" stroke="var(--mute)" visibility="hidden"/><circle id="dot" cx="${e.x}" cy="${e.y}" r="5" fill="var(--leaf)" stroke="var(--card)" stroke-width="2"/>
+  <polyline points="${points.map(p=>p.x+','+p.y).join(' ')}" fill="none" stroke="var(--main)" stroke-width="2" stroke-linejoin="round"/>
+  <line id="cross" y1="${t}" y2="${H-b}" stroke="var(--mute)" visibility="hidden"/><circle id="dot" cx="${e.x}" cy="${e.y}" r="5" fill="var(--main)" stroke="var(--card)" stroke-width="2"/>
   <text x="${e.x+9}" y="${e.y+4}" style="fill:var(--ink);font-weight:600">${e.w}</text><text x="${l}" y="${H-4}">${short(points[0].k)}</text><text x="${W-r}" y="${H-4}" text-anchor="end">${short(e.k)}</text></svg><div class="tip" id="tip" hidden></div></div>
   <details><summary>Show as a table</summary><table><tr><th>Date</th><th>kg</th></tr>${[...points].reverse().map(p=>`<tr><td>${nice(p.k)}</td><td>${p.w}</td></tr>`).join('')}</table></details>`;
 }
@@ -166,7 +209,7 @@ let pushOn=false;
 const refreshPush=()=>Push.current().then(s=>{if(pushOn!==!!s){pushOn=!!s;if(S.profile&&tab==='settings')render();}}).catch(console.error);
 function reminders(){
   if(!Push.supported()) return '<div class="card"><h3>Reminders</h3><p style="margin:0">Open the app from its home screen icon to turn these on. Needs iOS 16.4 or later.</p></div>';
-  if(!pushOn) return '<div class="card"><h3>Reminders</h3><p>Six strict Malayalam reminders a day, sent by this app.</p><button class="pri" data-a="pushon">Step 1: Turn on</button></div>';
+  if(!pushOn) return '<div class="card"><h3>Reminders</h3><p>Strict Malayalam reminders: 8 a day, and 10 on Friday, Saturday and Sunday.</p><button class="pri" data-a="pushon">Step 1: Turn on</button></div>';
   return `<div class="card"><h3>Reminders are allowed on this phone</h3><p><b>Step 2, once only.</b> Copy the code, open GitHub, type the name <b>PUSH_CONFIG</b>, paste the code as the secret and save.</p><div class="wrap"><button class="pri" data-a="pushcode">Copy reminder code</button><a class="btn" href="${esc(Push.secretPage())}" target="_blank" rel="noopener">Open GitHub</a><button data-a="pushoff">Turn off</button></div><p style="margin:10px 0 0"><small>The code works like a password for your reminders. Paste it only into the GitHub secret box.</small></p></div>`;
 }
 function Settings(){
@@ -198,16 +241,16 @@ function craving(){
   clearInterval(timer);const t0=Date.now();
   timer=setInterval(()=>{const c=$('#clock');if(!c)return;const s=Math.max(0,Math.ceil((end-Date.now())/1000));c.textContent=`${Math.floor(s/60)}:${L.pad(s%60)}`;$('#phase').textContent=s?((Date.now()-t0)%1e4<4e3?'Breathe in':'Breathe out'):'You did it';},250);
 }
-const endCraving=ok=>{S.cravings.push({at:Date.now(),trigger:sheet.querySelector('[data-a=ctrig][aria-pressed=true]')?.dataset.v||'',passed:ok});sheet.close();tab='today';view=today();render(true);toast(ok?'Well done. That one is behind you.':'Log how many drinks below. Then carry on with the plan.');};
+const endCraving=ok=>{S.cravings.push({at:Date.now(),trigger:sheet.querySelector('[data-a=ctrig][aria-pressed=true]')?.dataset.v||'',passed:ok});sheet.close();tab='today';view=today();render(true);toast(ok?'Well done. That one is behind you.':'Stop here if you can, and do not drive. Log how many drinks below.');};
 
 const A={
   tab(v){tab=v;view=today();render(true);},
   prev(){view=L.shift(view,-1);render(true);},next(){if(view<today())view=L.shift(view,1);render(true);},
-  drinks(v){day(view).drinks=Number(v);if(!+v)delete day(view).trigger;render();},
+  drinks(v){setDrinks(Number(v));},
   trigger(v){day(view).trigger=v;render();},
   meal(s){const d=day(view);if(d.done[s])delete d.done[s];else{const x=L.scaled(mealFor(s,view),s,plan().kcal);d.done[s]={kcal:x.kcal,p:x.p};}render();},
   swap(s){const l=L.allowed(s,S.profile),i=l.indexOf(mealFor(s,view));day(view).meals[s]=l[(i+1)%l.length].id;render();},
-  water(v){const d=day(view);d.water=Math.min(30,Math.max(0,(d.water||0)+ +v));render();},
+  water(v){const d=day(view);d.water=d.water===+v?v-1:+v;render();},
   addfood(){open(`<h1>Add food</h1><form id="food"><label>What did you eat?<input name="name" required maxlength="60"></label>${S.profile.ed?'':'<div class="two"><label>Calories, a guess is fine<input name="kcal" type="number" inputmode="numeric" min="0" max="5000" required></label><label>Protein, g<input name="p" type="number" inputmode="numeric" min="0" max="500"></label></div><p class="mute">Guide: chaya with sugar 80, pazham pori 200, parippu vada 150, porotta 300, biriyani plate 700.</p>'}<button class="pri full">Add</button><button type="button" class="full" data-a="close">Cancel</button></form>`);},
   delx(i){day(view).extra.splice(+i,1);render();},
   craving,close(){sheet.close();},passed(){endCraving(true);},drank(){endCraving(false);},
@@ -222,7 +265,7 @@ const A={
   async pushon(){try{await Push.enable();pushOn=true;render();}catch(e){toast(e.message==='denied'?'Allow notifications for Daily Plan in iPhone Settings, then try again.':'Could not turn on reminders. Check your internet and try again.');console.error(e);}},
   async pushcode(){try{await navigator.clipboard.writeText(await Push.code());toast('Copied. Now paste it into the GitHub secret.');}catch{toast('Could not copy. Turn reminders off and on, then try again.');}},
   async pushoff(){await Push.disable().catch(console.error);pushOn=false;render();toast('Reminders are off on this phone.');},
-  erase(){if(confirm('Erase all your data from this phone? This cannot be undone.')){localStorage.removeItem(STORE);Push.disable().catch(console.error);pushOn=false;S={v:1,profile:null,days:{},cravings:[]};tab='today';render(true);}}
+  erase(){if(confirm('Erase all your data from this phone? This cannot be undone.')){localStorage.removeItem(STORE);Push.disable().catch(console.error);navigator.clearAppBadge?.().catch(()=>{});pushOn=false;S={v:1,profile:null,days:{},cravings:[]};tab='today';render(true);}}
 };
 function okPlan(m){const p=S.profile;p.doctorDrink=true;p.mode=m;if(m==='cut'&&!p.limit)p.limit=Math.round(p.drinkDays*p.drinksPer*.8);sheet.close();render(true);toast(m==='cut'?`Weekly limit set to ${p.limit}. Change it in Settings to match your doctor’s plan.`:'Plan started. Follow your doctor’s advice.');}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)A[b.dataset.a](b.dataset.v,b);});
@@ -232,7 +275,7 @@ document.addEventListener('change',e=>{
   if(!f)return;const d=day(view);
   if(el.value===''){if(el.validity.badInput){toast('Enter a number.');return;}delete d[f];if(f==='drinks')delete d.trigger;}
   else{const v=num(el.value,+(el.min||0),+(el.max||50));if(v===null){toast('That number looks wrong. Please check it.');el.value=d[f]??'';return;}d[f]=v;if(f==='drinks'&&!v)delete d.trigger;}
-  if(el.tagName==='SELECT')render();else save();
+  if(el.tagName==='SELECT')render();else{save();const n=L.score(d,S.profile);if($('#ring'))$('#ring').innerHTML=`${ring(n)}<b class="num" id="score">${n}</b>`;}
 });
 document.addEventListener('submit',e=>{
   e.preventDefault();const f=new FormData(e.target),o=Object.fromEntries(f);
@@ -254,7 +297,8 @@ function tipAt(e){
   x.setAttribute('x1',p.x);x.setAttribute('x2',p.x);x.setAttribute('visibility','visible');$('#dot').setAttribute('cx',p.x);$('#dot').setAttribute('cy',p.y);
   tip.hidden=false;tip.textContent=`${L.parse(p.k).toLocaleDateString(undefined,{day:'numeric',month:'short'})}: ${p.w} kg`;tip.style.left=Math.min(r.width-55,Math.max(55,p.x/340*r.width))+'px';
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&today()!==seenDay){if(view===seenDay)view=today();seenDay=today();if(S.profile)render();}});
-load();render(true);refreshPush();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&today()!==seenDay){if(view===seenDay)view=today();seenDay=today();if(S.profile)render();}if(!document.hidden)takeGo();});
+navigator.serviceWorker?.addEventListener('message',takeGo);
+load();render(true);refreshPush();takeGo();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(console.error);
 navigator.storage?.persist?.();

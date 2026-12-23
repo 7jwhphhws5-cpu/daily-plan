@@ -74,3 +74,19 @@ export function advice(p,days,today){
   if(perWeek<.1) return {type:'stall',perWeek,delta:t.kcal-100>=t.floor&&(p.adjust||0)>-200?-100:0};
   return null;
 }
+
+// Daily score out of 100. It rewards logging, never the number of drinks, so honesty always pays.
+export function score(d,p){
+  if(!d) return 0;
+  const parts=[[Math.min(4,Object.keys(d.done||{}).length+(d.extra||[]).length)/4,40],[Math.min(1,(d.steps||0)/7000),15],[typeof d.drinks==='number'?1:0,20]];
+  if(!p.condition) parts.push([Math.min(1,(d.water||0)/8),15]);   // no water points where fluids may be limited
+  if(!p.ed) parts.push([d.weight?1:0,10]);
+  return Math.round(parts.reduce((s,[x,w])=>s+x*w,0)/parts.reduce((s,[,w])=>s+w,0)*100);
+}
+export function unfinished(d,p){
+  return [(Object.keys(d.done||{}).length+(d.extra||[]).length)<4,typeof d.drinks!=='number',!p.condition&&(d.water||0)<8,!p.ed&&!d.weight].filter(Boolean).length;
+}
+export const MILES=[3,7,14,30,60,90,180,365];
+// Friday to Sunday containing or before k, as three day keys
+export function weekend(k){ const back=(parse(k).getDay()+2)%7, f=shift(k,-back); return [f,shift(f,1),shift(f,2)]; }
+export const dryWeekends=days=>Object.keys(days).filter(k=>parse(k).getDay()===0&&weekend(k).every(x=>days[x]?.drinks===0)).length;
